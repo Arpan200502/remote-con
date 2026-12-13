@@ -14,8 +14,6 @@ admins: Set[WebSocket] = set()
 admin_selection: dict[WebSocket, str | None] = {}
 
 
-def is_loopback_client(ws: WebSocket) -> bool:
-    return bool(ws.client and ipaddress.ip_address(ws.client.host).is_loopback)
 
 
 async def send_device_list(ws: WebSocket):
@@ -100,9 +98,64 @@ async def device_socket(ws: WebSocket):
 
 @app.websocket("/ws/console")
 async def console_socket(ws: WebSocket):
-    if not is_loopback_client(ws):
-        await ws.close(code=1008, reason="Local connections only")
-        return
+
+    # Accept every incoming dashboard connection.
+    await ws.accept()
+
+    try:
+        admins.add(ws)
+        admin_selection[ws] = None
+
+        await send_device_list(ws)
+
+        while True:
+            message = await ws.receive_json()
+            kind = message.get("type")
+
+            if kind == "list":
+                await send_device_list(ws)
+
+            elif kind == "select":
+                device_id = str(message.get("device_id", ""))
+
+                if device_id not in devices:
+                    await ws.send_json({
+                        "type": "error",
+                        "message": "That device is not connected."
+                    })
+                else:
+                    admin_selection[ws] = device_id
+
+                    await ws.send_json({
+                        "type": "selected",
+                        "device_id": device_id
+                    })
+
+            elif kind == "input":
+                device_id = admin_selection.get(ws)
+                device_ws = devices.get(device_id) if device_id else None
+
+                if not device_ws:
+                    await ws.send_json({
+                        "type": "error",
+                        "message": "Select a connected device first."
+                    })
+                    continue
+
+                data = str(message.get("data", ""))
+
+                await device_ws.send_json({
+                    "type": "input",
+                    "data": data
+                })
+
+    except WebSocketDisconnect:
+        pass
+
+    finally:
+        admins.discard(ws)
+        admin_selection.pop(ws, None)
+   
     origin = ws.headers.get("origin")
     if origin and urlsplit(origin).netloc != ws.headers.get("host"):
         await ws.close(code=1008, reason="Cross-origin connections are not allowed")
@@ -193,7 +246,7 @@ button:disabled { opacity:.5; cursor:not-allowed; }
     <div class="row">
       <button id="refresh" disabled>Refresh devices</button>
     </div>
-    <p id="status" class="muted">Connecting to local server...</p>
+  <p id="status" class="muted">Connecting to server...</p>
   </section>
   <section class="panel">
     <h3>Connected devices</h3>
@@ -227,7 +280,7 @@ function connect() {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${scheme}://${location.host}/ws/console`);
   socket.onopen = () => {
-    $("status").textContent = "Connected to local server";
+    $("status").textContent = "Connected to server";
     $("terminal").textContent = "";
     setConnected(true);
     socket.send(JSON.stringify({type:"list"}));
