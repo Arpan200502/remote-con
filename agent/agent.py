@@ -7,7 +7,8 @@ from urllib.parse import quote
 import websockets
 
 REMOTE_TERMINAL_URL = (
-    "ws://127.0.0.1:8000/ws/device?device_id=" + quote(socket.gethostname())
+    "wss://remote-con.onrender.com/ws/device?device_id="
+    + quote(socket.gethostname())
 )
 
 

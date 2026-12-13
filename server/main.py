@@ -50,9 +50,6 @@ async def health():
 
 @app.websocket("/ws/device")
 async def device_socket(ws: WebSocket):
-    if not is_loopback_client(ws):
-        await ws.close(code=1008, reason="Local connections only")
-        return
     await ws.accept()
     device_id = None
     try:
